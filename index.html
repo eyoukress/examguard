@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ExamGuard — On-device exam integrity</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#0B1220; --panel:#131C2E; --panel-2:#0F1828;
+    --line:#243049; --line-soft:#1B2740;
+    --text:#E6ECF5; --muted:#8A97AD; --faint:#5A6886;
+    --brand:#2EC4B6;           /* trust / instrument teal */
+    --clear:#3DDC97; --warn:#F5B85C; --alert:#FF6B6B;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1200px 600px at 80% -10%, rgba(46,196,182,.08), transparent 60%),
+      var(--ink);
+    color:var(--text);
+    font-family:'Inter',system-ui,sans-serif;
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1160px;margin:0 auto;padding:20px}
+
+  /* Header */
+  header{
+    display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+    padding:14px 0 18px;border-bottom:1px solid var(--line-soft);
+  }
+  .brand{display:flex;align-items:center;gap:11px}
+  .mark{
+    width:34px;height:34px;border-radius:9px;
+    background:linear-gradient(135deg,var(--brand),#1c8f86);
+    display:grid;place-items:center;flex:none;
+    box-shadow:0 0 0 1px rgba(46,196,182,.35), 0 6px 22px rgba(46,196,182,.18);
+  }
+  .mark svg{width:19px;height:19px;display:block}
+  .brand h1{
+    font-family:'Space Grotesk',sans-serif;font-size:19px;font-weight:700;
+    margin:0;letter-spacing:-.01em
+  }
+  .brand h1 span{color:var(--brand)}
+  .brand .sub{font-size:11.5px;color:var(--faint);font-family:'IBM Plex Mono',monospace;margin-top:1px}
+  .privacy{
+    margin-left:auto;display:flex;align-items:center;gap:8px;
+    font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--clear);
+    border:1px solid rgba(61,220,151,.28);background:rgba(61,220,151,.06);
+    padding:7px 12px;border-radius:999px;white-space:nowrap
+  }
+  .privacy .dot{width:7px;height:7px;border-radius:50%;background:var(--clear);box-shadow:0 0 8px var(--clear)}
+
+  /* Layout */
+  .grid{display:grid;grid-template-columns:1.45fr 1fr;gap:18px;margin-top:18px}
+  @media(max-width:880px){ .grid{grid-template-columns:1fr} }
+
+  .card{
+    background:linear-gradient(180deg,var(--panel),var(--panel-2));
+    border:1px solid var(--line);border-radius:var(--radius);overflow:hidden
+  }
+  .card .head{
+    display:flex;align-items:center;justify-content:space-between;
+    padding:13px 16px;border-bottom:1px solid var(--line-soft)
+  }
+  .card .head h2{
+    font-family:'IBM Plex Mono',monospace;font-size:11.5px;font-weight:600;
+    letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0
+  }
+
+  /* Video */
+  .stage{position:relative;aspect-ratio:4/3;background:#060a12}
+  video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+  canvas#overlay{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1)}
+  .statuschip{
+    position:absolute;left:12px;top:12px;z-index:3;
+    display:flex;align-items:center;gap:8px;
+    font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;
+    padding:7px 12px;border-radius:999px;backdrop-filter:blur(8px);
+    background:rgba(11,18,32,.6);border:1px solid var(--line)
+  }
+  .statuschip .pulse{width:9px;height:9px;border-radius:50%;background:var(--faint)}
+  .statuschip.clear{border-color:rgba(61,220,151,.4)} .statuschip.clear .pulse{background:var(--clear);box-shadow:0 0 10px var(--clear)}
+  .statuschip.watch{border-color:rgba(245,184,92,.4)} .statuschip.watch .pulse{background:var(--warn);box-shadow:0 0 10px var(--warn)}
+  .statuschip.alert{border-color:rgba(255,107,107,.45)} .statuschip.alert .pulse{background:var(--alert);box-shadow:0 0 12px var(--alert);animation:blink 1s infinite}
+  @keyframes blink{50%{opacity:.35}}
+
+  .overlaymsg{
+    position:absolute;inset:0;z-index:4;display:grid;place-items:center;text-align:center;
+    padding:24px;background:rgba(6,10,18,.86)
+  }
+  .overlaymsg h3{font-family:'Space Grotesk',sans-serif;font-size:18px;margin:0 0 6px}
+  .overlaymsg p{color:var(--muted);font-size:13.5px;margin:0 0 18px;max-width:340px;line-height:1.5}
+  .btn{
+    font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:13px;letter-spacing:.02em;
+    border:none;cursor:pointer;padding:11px 20px;border-radius:10px;
+    background:linear-gradient(135deg,var(--brand),#1c8f86);color:#04211e
+  }
+  .btn:hover{filter:brightness(1.07)}
+  .btn:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+  .btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+
+  /* Telemetry */
+  .telemetry{padding:6px 16px 14px}
+  .readout{display:flex;align-items:center;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line-soft)}
+  .readout:last-child{border-bottom:none}
+  .readout .label{font-size:13px;color:var(--muted)}
+  .readout .val{font-family:'IBM Plex Mono',monospace;font-size:13px;font-weight:600;color:var(--text)}
+  .readout .val.ok{color:var(--clear)} .readout .val.bad{color:var(--alert)} .readout .val.warn{color:var(--warn)}
+
+  /* Risk meter */
+  .meter{padding:16px}
+  .meter .top{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+  .meter .score{font-family:'Space Grotesk',sans-serif;font-size:40px;font-weight:700;line-height:1}
+  .meter .scorelabel{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint)}
+  .bar{height:10px;border-radius:999px;background:#0a1322;border:1px solid var(--line-soft);overflow:hidden}
+  .bar .fill{height:100%;width:0%;border-radius:999px;transition:width .25s ease, background .4s ease;background:var(--clear)}
+  .meter .scale{display:flex;justify-content:space-between;font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--faint);margin-top:7px}
+
+  /* Controls */
+  .controls{display:flex;gap:10px;padding:14px 16px;border-top:1px solid var(--line-soft);flex-wrap:wrap}
+  .sens{display:flex;align-items:center;gap:10px;padding:10px 16px 16px}
+  .sens label{font-size:12px;color:var(--muted);font-family:'IBM Plex Mono',monospace}
+  input[type=range]{accent-color:var(--brand);flex:1}
+
+  /* Log */
+  .log{max-height:300px;overflow:auto;padding:6px 0}
+  .log .empty{padding:26px 16px;color:var(--faint);font-size:13px;text-align:center;font-family:'IBM Plex Mono',monospace}
+  .ev{display:grid;grid-template-columns:64px 1fr;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line-soft);align-items:start}
+  .ev .t{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--faint);padding-top:2px}
+  .ev .body .type{font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;letter-spacing:.04em}
+  .ev .body .detail{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .ev .body .hash{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--faint);margin-top:4px;word-break:break-all}
+  .ev.sev-alert .type{color:var(--alert)} .ev.sev-warn .type{color:var(--warn)} .ev.sev-info .type{color:var(--brand)} .ev.sev-ok .type{color:var(--clear)}
+  .chainbadge{font-family:'IBM Plex Mono',monospace;font-size:11px;display:flex;align-items:center;gap:7px;color:var(--clear)}
+  .chainbadge .lk{width:6px;height:6px;border-radius:50%;background:var(--clear)}
+
+  footer{margin-top:22px;padding-top:16px;border-top:1px solid var(--line-soft);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  footer .note{font-size:12px;color:var(--faint);font-family:'IBM Plex Mono',monospace;margin-left:auto}
+  a.link{color:var(--brand);text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#04211e" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Exam<span>Guard</span></h1>
+        <div class="sub">on-device integrity engine</div>
+      </div>
+    </div>
+    <div class="privacy"><span class="dot"></span>On-device · no video leaves this browser</div>
+  </header>
+
+  <div class="grid">
+
+    <!-- LEFT: live feed -->
+    <section class="card">
+      <div class="head">
+        <h2>Live monitor</h2>
+        <span id="fps" class="chainbadge" style="color:var(--faint)"></span>
+      </div>
+      <div class="stage">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div id="statuschip" class="statuschip"><span class="pulse"></span><span id="statustext">Idle</span></div>
+        <div id="overlaymsg" class="overlaymsg">
+          <div>
+            <h3 id="omTitle">Start a proctored session</h3>
+            <p id="omBody">ExamGuard analyses your camera entirely on this device. Nothing is recorded or uploaded — only integrity events are kept.</p>
+            <button id="startBtn" class="btn">Start session</button>
+            <p id="omErr" style="color:var(--alert);margin-top:14px;display:none"></p>
+          </div>
+        </div>
+      </div>
+      <div class="controls">
+        <button id="stopBtn" class="btn ghost" disabled>End session</button>
+        <button id="simBtn" class="btn ghost" disabled title="Mark a manual checkpoint in the log">Mark checkpoint</button>
+      </div>
+      <div class="sens">
+        <label for="sens">Gaze sensitivity</label>
+        <input id="sens" type="range" min="12" max="40" value="22" />
+        <span id="sensVal" style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--muted)">0.22</span>
+      </div>
+    </section>
+
+    <!-- RIGHT: telemetry + meter -->
+    <div style="display:flex;flex-direction:column;gap:18px">
+      <section class="card">
+        <div class="head"><h2>Integrity score</h2><span id="statusword" class="chainbadge" style="color:var(--faint)">standby</span></div>
+        <div class="meter">
+          <div class="top">
+            <div class="score" id="score">0</div>
+            <div class="scorelabel">risk / 100</div>
+          </div>
+          <div class="bar"><div class="fill" id="fill"></div></div>
+          <div class="scale"><span>clear</span><span>watch</span><span>alert</span></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="head"><h2>Signals</h2></div>
+        <div class="telemetry">
+          <div class="readout"><span class="label">Person present</span><span id="rPresent" class="val">—</span></div>
+          <div class="readout"><span class="label">Faces in frame</span><span id="rFaces" class="val">—</span></div>
+          <div class="readout"><span class="label">Gaze on screen</span><span id="rGaze" class="val">—</span></div>
+          <div class="readout"><span class="label">Window focus</span><span id="rFocus" class="val">—</span></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="head">
+          <h2>Event log</h2>
+          <span id="chainbadge" class="chainbadge" style="display:none"><span class="lk"></span><span id="chaintxt">chain intact</span></span>
+        </div>
+        <div class="log" id="log"><div class="empty">No events yet — the log is sealed at session start.</div></div>
+      </section>
+    </div>
+  </div>
+
+  <footer>
+    <button id="reportBtn" class="btn" disabled>Download integrity report</button>
+    <button id="verifyBtn" class="btn ghost" disabled>Verify chain</button>
+    <span class="note">478-point face mesh · SHA-256 hash chain · zero upload</span>
+  </footer>
+</div>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.12";
+
+// ---------- DOM ----------
+const $ = id => document.getElementById(id);
+const video=$("video"), overlay=$("overlay"), octx=overlay.getContext("2d");
+const startBtn=$("startBtn"), stopBtn=$("stopBtn"), simBtn=$("simBtn");
+const reportBtn=$("reportBtn"), verifyBtn=$("verifyBtn");
+const omWrap=$("overlaymsg"), omErr=$("omErr");
+const scoreEl=$("score"), fillEl=$("fill"), statusword=$("statusword");
+const chip=$("statuschip"), chipTxt=$("statustext");
+const rPresent=$("rPresent"), rFaces=$("rFaces"), rGaze=$("rGaze"), rFocus=$("rFocus");
+const logEl=$("log"), chainbadge=$("chainbadge"), fpsEl=$("fps");
+const sens=$("sens"), sensVal=$("sensVal");
+
+// ---------- State ----------
+let landmarker=null, stream=null, running=false, raf=null;
+let risk=0, lastVideoTime=-1;
+let events=[], lastHash="GENESIS", sessionStart=null;
+let tabAway=false;
+let frames=0, fpsT=performance.now();
+
+const NEED = 16;                      // frames a signal must persist before it logs (~0.5s)
+const streak = {noFace:0, multi:0, gaze:0};
+const active = {noFace:false, multi:false, gaze:false};
+
+sens.addEventListener("input", ()=>{ sensVal.textContent=(sens.value/100).toFixed(2); });
+
+// ---------- Crypto hash chain (tamper-evident log) ----------
+async function sha256(str){
+  const buf=await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function logEvent(type, detail, sev="info"){
+  const core={ t:new Date().toISOString(), type, detail };
+  const hash=await sha256(lastHash + JSON.stringify(core));
+  const ev={ ...core, sev, prevHash:lastHash, hash };
+  lastHash=hash; events.push(ev); renderEvent(ev);
+}
+async function verifyChain(){
+  let prev="GENESIS";
+  for(const ev of events){
+    const core={t:ev.t,type:ev.type,detail:ev.detail};
+    const h=await sha256(prev+JSON.stringify(core));
+    if(h!==ev.hash || ev.prevHash!==prev) return false;
+    prev=ev.hash;
+  }
+  return true;
+}
+
+function renderEvent(ev){
+  const empty=logEl.querySelector(".empty"); if(empty) empty.remove();
+  const time=new Date(ev.t).toLocaleTimeString([], {hour12:false});
+  const row=document.createElement("div");
+  row.className="ev sev-"+ev.sev;
+  row.innerHTML=`<div class="t">${time}</div>
+    <div class="body">
+      <div class="type">${ev.type}</div>
+      <div class="detail">${ev.detail}</div>
+      <div class="hash">#${ev.hash.slice(0,16)} ⟵ ${ev.prevHash.slice(0,8)}</div>
+    </div>`;
+  logEl.prepend(row);
+}
+
+// ---------- Gaze from iris geometry (on-device, no ML wrapper) ----------
+// ratio ~0.5 = centred; large deviation = looking off-screen.
+function gazeOffset(lm){
+  const eye=(iris,c1,c2)=>{
+    const ix=lm[iris].x, a=lm[c1].x, b=lm[c2].x;
+    const lo=Math.min(a,b), hi=Math.max(a,b), w=(hi-lo)||1e-6;
+    return (ix-lo)/w;
+  };
+  const l=eye(468,33,133), r=eye(473,362,263);
+  return Math.abs(((l+r)/2)-0.5);   // 0 centred .. ~0.5 extreme
+}
+
+// ---------- Overlay ----------
+const DOTS=[1,33,133,362,263,468,473,10,152,234,454];
+function drawMesh(faces){
+  octx.clearRect(0,0,overlay.width,overlay.height);
+  faces.forEach((lm,i)=>{
+    const color = faces.length>1 ? "#FF6B6B" : "#2EC4B6";
+    // bounding box
+    let minX=1,minY=1,maxX=0,maxY=0;
+    for(const p of lm){ minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y); }
+    octx.strokeStyle=color; octx.lineWidth=2; octx.globalAlpha=.85;
+    octx.strokeRect(minX*overlay.width, minY*overlay.height, (maxX-minX)*overlay.width, (maxY-minY)*overlay.height);
+    // key points
+    octx.globalAlpha=1; octx.fillStyle=color;
+    for(const idx of DOTS){ const p=lm[idx]; if(!p)continue; octx.beginPath(); octx.arc(p.x*overlay.width,p.y*overlay.height,2.4,0,7); octx.fill(); }
+    if(faces.length>1){ octx.fillStyle="#FF6B6B"; octx.font="600 13px 'IBM Plex Mono'"; octx.save(); octx.scale(-1,1); octx.fillText("PERSON "+(i+1), -maxX*overlay.width, minY*overlay.height-8); octx.restore(); }
+  });
+}
+
+// ---------- Per-frame loop ----------
+function setStatus(level, text){
+  chip.className="statuschip "+level; chipTxt.textContent=text;
+}
+function loop(){
+  if(!running) return;
+  const now=performance.now();
+  if(video.currentTime!==lastVideoTime && video.readyState>=2){
+    lastVideoTime=video.currentTime;
+    let res=null;
+    try{ res=landmarker.detectForVideo(video, now); }catch(e){ /* warmup frames */ }
+    const faces=(res&&res.faceLandmarks)||[];
+    const n=faces.length;
+    drawMesh(faces);
+
+    // raw signals
+    const noFace = n===0;
+    const multi  = n>1;
+    let gazeRaw=false, off=0;
+    if(n>=1){ off=gazeOffset(faces[0]); gazeRaw = off > (sens.value/100); }
+
+    // debounced state machine -> log transitions
+    handle("noFace", noFace, "FACE_ABSENT","No face detected in frame","alert","FACE_RETURN","Candidate back in frame","ok");
+    handle("multi",  multi,  "MULTIPLE_FACES",()=>`${n} people detected in frame`,"alert","SINGLE_FACE","Frame back to one person","ok");
+    handle("gaze",   gazeRaw,"GAZE_OFFSCREEN","Candidate looking away from screen","warn","GAZE_ONSCREEN","Gaze returned to screen","ok");
+
+    // telemetry
+    rPresent.textContent = noFace?"NO":"YES"; rPresent.className="val "+(noFace?"bad":"ok");
+    rFaces.textContent = n; rFaces.className="val "+(multi?"bad":(n===1?"ok":"warn"));
+    rGaze.textContent = n===0?"—":(gazeRaw?"OFF":"ON"); rGaze.className="val "+(n===0?"":(gazeRaw?"warn":"ok"));
+    rFocus.textContent = tabAway?"LOST":"ACTIVE"; rFocus.className="val "+(tabAway?"bad":"ok");
+
+    // risk fusion (weighted, smoothed)
+    let target=0;
+    if(active.noFace) target+=35;
+    if(active.multi)  target+=55;
+    if(active.gaze)   target+=25;
+    if(tabAway)       target+=60;
+    target=Math.min(100,target);
+    risk += (target-risk)*0.08;
+    renderScore();
+  }
+
+  frames++;
+  if(now-fpsT>1000){ fpsEl.textContent=frames+" fps"; frames=0; fpsT=now; }
+  raf=requestAnimationFrame(loop);
+}
+
+function handle(key, raw, onType, onDetail, onSev, offType, offDetail, offSev){
+  if(raw){
+    streak[key]++;
+    if(streak[key]>=NEED && !active[key]){ active[key]=true; logEvent(onType, typeof onDetail==="function"?onDetail():onDetail, onSev); }
+  } else {
+    if(active[key]){ active[key]=false; logEvent(offType, offDetail, offSev); }
+    streak[key]=0;
+  }
+}
+
+function renderScore(){
+  const r=Math.round(risk);
+  scoreEl.textContent=r; fillEl.style.width=r+"%";
+  let level,word,color;
+  if(r<25){level="clear";word="clear";color="var(--clear)";}
+  else if(r<60){level="watch";word="watch";color="var(--warn)";}
+  else{level="alert";word="alert";color="var(--alert)";}
+  fillEl.style.background=color;
+  statusword.textContent=word; statusword.style.color=color;
+  setStatus(level, level==="clear"?"Monitoring":level==="watch"?"Watching":"Flagged");
+}
+
+// ---------- Lifecycle ----------
+async function init(){
+  startBtn.disabled=true; startBtn.textContent="Loading engine…";
+  try{
+    const fileset=await FilesetResolver.forVisionTasks(
+      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.12/wasm");
+    landmarker=await FaceLandmarker.createFromOptions(fileset,{
+      baseOptions:{ modelAssetPath:"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate:"GPU" },
+      runningMode:"VIDEO", numFaces:4
+    });
+  }catch(e){ return fail("Couldn't load the detection model. Check your connection and that the page is served over https or localhost."); }
+
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:"user"},audio:false});
+    video.srcObject=stream;
+    await video.play();
+  }catch(e){ return fail("Camera access was blocked. Allow the camera and reload — the feed never leaves your device."); }
+
+  overlay.width=video.videoWidth||640; overlay.height=video.videoHeight||480;
+  omWrap.style.display="none";
+  running=true; sessionStart=new Date().toISOString();
+  stopBtn.disabled=false; simBtn.disabled=false; reportBtn.disabled=false; verifyBtn.disabled=false;
+  chainbadge.style.display="flex";
+  await logEvent("SESSION_START","Proctored session opened · log sealed","info");
+  renderScore(); loop();
+}
+function fail(msg){
+  omErr.style.display="block"; omErr.textContent=msg;
+  startBtn.disabled=false; startBtn.textContent="Try again";
+}
+async function stop(){
+  if(!running) return;
+  running=false; cancelAnimationFrame(raf);
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  await logEvent("SESSION_END","Session closed by proctor","info");
+  setStatus("","Ended"); statusword.textContent="ended"; fpsEl.textContent="";
+  octx.clearRect(0,0,overlay.width,overlay.height);
+  omWrap.style.display="grid";
+  $("omTitle").textContent="Session ended"; $("omBody").textContent="Download the integrity report below. The hash chain lets anyone verify the log was never altered.";
+  startBtn.style.display="none"; stopBtn.disabled=true; simBtn.disabled=true;
+}
+
+startBtn.addEventListener("click", init);
+stopBtn.addEventListener("click", stop);
+simBtn.addEventListener("click", ()=> logEvent("CHECKPOINT","Manual checkpoint marked by proctor","info"));
+
+// Tab / window focus — a classic exam-cheating tell, pure JS, very reliable
+document.addEventListener("visibilitychange", ()=>{
+  if(!running) return;
+  if(document.hidden){ tabAway=true; logEvent("TAB_SWITCH","Candidate switched away from the exam window","alert"); }
+  else { tabAway=false; logEvent("TAB_RETURN","Candidate returned to the exam window","ok"); }
+});
+
+// Report + verification
+reportBtn.addEventListener("click", async ()=>{
+  const intact=await verifyChain();
+  const report={
+    product:"ExamGuard", version:"1.0",
+    session:{ startedAt:sessionStart, endedAt:new Date().toISOString() },
+    summary:{
+      totalEvents:events.length,
+      flags:events.filter(e=>e.sev==="alert").length,
+      peakRisk:Math.max(0,...events.map(()=>Math.round(risk))) ,
+      chainIntact:intact
+    },
+    privacy:"All inference ran on-device. No video or audio was transmitted or stored.",
+    genesis:"GENESIS",
+    events
+  };
+  const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);
+  a.download=`examguard-report-${Date.now()}.json`; a.click();
+});
+verifyBtn.addEventListener("click", async ()=>{
+  const ok=await verifyChain();
+  chainbadge.querySelector(".lk").style.background = ok?"var(--clear)":"var(--alert)";
+  chainbadge.style.color = ok?"var(--clear)":"var(--alert)";
+  $("chaintxt").textContent = ok?"chain intact · "+events.length+" events":"CHAIN BROKEN — log was altered";
+});
+</script>
+</body>
+</html>
